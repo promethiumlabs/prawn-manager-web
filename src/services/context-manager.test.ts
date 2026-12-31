@@ -84,4 +84,22 @@ describe("WebContextManager Suite", () => {
 
     unsubscribe();
   });
+
+  it("does not reuse or publish the previous tenant's pending context after clearing", async () => {
+    let complete!: (value: unknown) => void;
+    mockGet.mockReturnValueOnce(
+      new Promise((resolve) => {
+        complete = resolve;
+      }),
+    );
+    const oldContext = webContextManager.fetchContext("f-a", "tenant-a");
+    webContextManager.clearContext();
+    mockGet.mockResolvedValueOnce({ farmerId: "f-b", farmId: "farm-b" });
+    await expect(
+      webContextManager.fetchContext("f-b", "tenant-b"),
+    ).resolves.toMatchObject({ farmId: "farm-b" });
+    complete({ farmerId: "f-a", farmId: "farm-a" });
+    await expect(oldContext).resolves.toBeNull();
+    expect(webContextManager.getContext()?.farmId).toBe("farm-b");
+  });
 });

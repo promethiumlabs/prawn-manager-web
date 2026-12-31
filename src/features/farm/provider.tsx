@@ -1,11 +1,13 @@
 import {
   createContext,
+  Fragment,
   useCallback,
   useContext,
   useEffect,
   useState,
   type ReactNode,
 } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import type {
   Account,
   Configuration,
@@ -19,8 +21,7 @@ import type {
   StockMovement,
   Store,
 } from "@/services/types";
-import { makeSeed } from "@/services/seed";
-import { farmApi } from "@/services/farm-service";
+import { STORAGE_KEY } from "@/services/farm-service";
 import { webAuthManager, type ApiUser } from "@/services/auth-manager";
 import { webContextManager } from "@/services/context-manager";
 import { webOperationalApi } from "@/services/operational-api";
@@ -72,11 +73,13 @@ function createEmptyStore(): Store {
 }
 
 export function FarmProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
   const [store, setStore] = useState<Store>(createEmptyStore);
   const [actor, setActor] = useState<Account | null>(null);
   const [operationalContext, setOperationalContext] =
     useState<OperationalContextSelection | null>(null);
   const [ready, setReady] = useState(false);
+  const [sessionEpoch, setSessionEpoch] = useState(0);
 
   const isApiAuthenticated = Boolean(webAuthManager.getAccessToken());
 
@@ -85,10 +88,12 @@ export function FarmProvider({ children }: { children: ReactNode }) {
       const token = webAuthManager.getAccessToken();
       const activeUser = targetUser ?? webAuthManager.getUser();
       if (!token || !activeUser) return;
+      const isCurrent = () => webAuthManager.getUser() === activeUser;
 
       if (activeUser.role === "SUPER_ADMIN") {
         try {
           const tenants = await webOperationalApi.tenants.list();
+          if (!isCurrent()) return;
           setStore((prev) => ({
             ...prev,
             accounts: tenants.map((t) => ({
@@ -109,6 +114,7 @@ export function FarmProvider({ children }: { children: ReactNode }) {
         }
       }
 
+      if (!isCurrent()) return;
       try {
         const [
           farmersRaw,
@@ -131,6 +137,7 @@ export function FarmProvider({ children }: { children: ReactNode }) {
           webOperationalApi.tray.list({ limit: 100 }),
           webOperationalApi.sampling.list({ limit: 100 }),
         ]);
+        if (!isCurrent()) return;
 
         const pondsByFarm = new Map<string, Pond[]>();
         for (const p of pondsRaw as Array<Pond & { farmId?: string }>) {
@@ -249,6 +256,7 @@ export function FarmProvider({ children }: { children: ReactNode }) {
           fcr: Number(s.fcr),
         }));
 
+        if (!isCurrent()) return;
         setStore((prev) => ({
           ...prev,
           farmers,
@@ -269,83 +277,86 @@ export function FarmProvider({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
+    try {
+      // The legacy snapshot shared one browser key across all workspaces.
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Storage can be unavailable in private browsing.
+    }
+    const unsubscribeAuth = webAuthManager.subscribe((user) => {
+      queryClient.clear();
+      setStore(createEmptyStore());
+      setSessionEpoch((epoch) => epoch + 1);
+      webContextManager.clearContext();
+      setActor(user ? apiUserToAccount(user) : null);
+    });
+    const unsubscribeContext = webContextManager.subscribe(
+      setOperationalContext,
+    );
+    let mounted = true;
+
     async function initSession() {
       const restoredUser = await webAuthManager.restoreSession();
-      if (restoredUser) {
-        const account = apiUserToAccount(restoredUser);
-        setActor(account);
-
+      if (!mounted) return;
+      if (restoredUser && webAuthManager.getUser() === restoredUser) {
         await refreshFromBackend(restoredUser);
-
-        if (restoredUser.role !== "SUPER_ADMIN") {
+        if (
+          mounted &&
+          restoredUser.role !== "SUPER_ADMIN" &&
+          webAuthManager.getUser() === restoredUser
+        ) {
           try {
-            const ctx = await webContextManager.fetchContext(
+            await webContextManager.fetchContext(
               restoredUser.farmerId,
               restoredUser.tenantId,
             );
-            setOperationalContext(ctx);
           } catch (ctxErr) {
             console.warn("Failed to fetch initial operational context", ctxErr);
           }
         }
-
-        setReady(true);
-        return;
       }
-
-      setActor(null);
-      setReady(true);
+      if (mounted) setReady(true);
     }
 
-    initSession();
-
-    const unsubscribeAuth = webAuthManager.subscribe((user) => {
-      if (!user) {
-        setActor(null);
-        setOperationalContext(null);
-        webContextManager.clearContext();
-      }
-    });
-
-    const unsubscribeContext = webContextManager.subscribe((ctx) => {
-      setOperationalContext(ctx);
-    });
+    void initSession();
 
     return () => {
+      mounted = false;
       unsubscribeAuth();
       unsubscribeContext();
     };
-  }, [refreshFromBackend]);
+  }, [queryClient, refreshFromBackend]);
 
   function update(fn: (s: Store) => Store) {
-    setStore((s) => {
-      const next = fn(s);
-      farmApi.persist(next);
-      return next;
-    });
+    const user = webAuthManager.getUser();
+    if (
+      actor &&
+      user &&
+      actor.id === (user.farmerId ?? user.id) &&
+      actor.tenantId === user.tenantId
+    ) {
+      setStore(fn);
+    }
   }
 
   async function login(u: string, p: string): Promise<boolean> {
     const apiUser = await webAuthManager.login(u, p);
     if (apiUser) {
-      const account = apiUserToAccount(apiUser);
-      setActor(account);
-
       await refreshFromBackend(apiUser);
 
+      if (webAuthManager.getUser() !== apiUser) return false;
       if (apiUser.role !== "SUPER_ADMIN") {
         try {
-          const ctx = await webContextManager.fetchContext(
+          await webContextManager.fetchContext(
             apiUser.farmerId,
             apiUser.tenantId,
           );
-          setOperationalContext(ctx);
         } catch (ctxErr) {
           console.warn("Operational context fetch after login failed", ctxErr);
         }
       }
 
-      return true;
+      return webAuthManager.getUser() === apiUser;
     }
 
     return false;
@@ -353,10 +364,6 @@ export function FarmProvider({ children }: { children: ReactNode }) {
 
   async function logout(): Promise<void> {
     await webAuthManager.logout();
-    webContextManager.clearContext();
-    setActor(null);
-    setOperationalContext(null);
-    localStorage.setItem("farm-session", "signed-out");
   }
 
   async function selectOperationalContext(
@@ -366,12 +373,11 @@ export function FarmProvider({ children }: { children: ReactNode }) {
   ): Promise<void> {
     if (!actor) return;
     try {
-      const updated = await webContextManager.updateSelection({
+      await webContextManager.updateSelection({
         farmId,
         pondId,
         lastDate: date ?? null,
       });
-      setOperationalContext(updated);
     } catch (err) {
       console.error("Failed to update operational context selection", err);
       throw err;
@@ -393,7 +399,7 @@ export function FarmProvider({ children }: { children: ReactNode }) {
         selectOperationalContext,
       }}
     >
-      {children}
+      <Fragment key={sessionEpoch}>{children}</Fragment>
     </Context.Provider>
   );
 }

@@ -369,7 +369,11 @@ function ConfigEditor({
       onClose={onClose}
     >
       <form
-        className="record-form"
+        className={
+          kind === "codes" || kind === "timings" || kind === "applications"
+            ? "record-form w-full"
+            : "record-form"
+        }
         onSubmit={(e) => {
           e.preventDefault();
           onSave(draft);

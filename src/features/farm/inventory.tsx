@@ -360,7 +360,7 @@ export function Inventory() {
           onClose={() => setOpen(false)}
         >
           <form
-            className="record-form"
+            className="record-form w-full"
             onSubmit={async (e) => {
               e.preventDefault();
               if (!actor) return;
@@ -485,7 +485,7 @@ export function Inventory() {
           onClose={() => setLowModalOpen(false)}
         >
           <form
-            className="record-form"
+            className="record-form w-full"
             onSubmit={async (e) => {
               e.preventDefault();
               await saveLowThreshold();

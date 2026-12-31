@@ -18,6 +18,30 @@ describe("WebApiClient Suite", () => {
     expect(defaultClient.getBaseUrl()).toBe(DEFAULT_WEB_API_URL);
   });
 
+  it("discards an in-flight response and never retries a stale unauthorized write after a session switch", async () => {
+    let complete!: (response: Response) => void;
+    mockFetch.mockReturnValueOnce(
+      new Promise<Response>((resolve) => {
+        complete = resolve;
+      }),
+    );
+    let token = "tenant-a";
+    client.setAccessTokenProvider(() => token);
+    const refresh = vi.fn();
+    const unauthorized = vi.fn();
+    client.setRefreshHandler(refresh);
+    client.setOnUnauthorized(unauthorized);
+    const request = client.post("/expenses", { title: "Tenant A draft" });
+    await vi.waitFor(() => expect(mockFetch).toHaveBeenCalledOnce());
+    token = "tenant-b";
+    client.resetSession();
+    complete(new Response(null, { status: 401 }));
+    await expect(request).rejects.toThrow("The signed-in session changed");
+    expect(mockFetch).toHaveBeenCalledOnce();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(unauthorized).not.toHaveBeenCalled();
+  });
+
   it("handles GET request with query params and returns JSON", async () => {
     mockFetch.mockResolvedValueOnce(
       new Response(JSON.stringify({ status: "ok", count: 42 }), {

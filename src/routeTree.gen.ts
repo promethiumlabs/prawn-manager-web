@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ApplicationsRouteImport } from './routes/applications'
+import { Route as ExpenditureRouteImport } from './routes/expenditure'
 import { Route as FarmersRouteImport } from './routes/farmers'
 import { Route as FeedCodesRouteImport } from './routes/feed-codes'
 import { Route as FeedingTimingsRouteImport } from './routes/feeding-timings'
@@ -29,6 +30,11 @@ const IndexRoute = IndexRouteImport.update({
 const ApplicationsRoute = ApplicationsRouteImport.update({
   id: '/applications',
   path: '/applications',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ExpenditureRoute = ExpenditureRouteImport.update({
+  id: '/expenditure',
+  path: '/expenditure',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FarmersRoute = FarmersRouteImport.update({
@@ -80,6 +86,7 @@ const FarmersFarmerIdRoute = FarmersFarmerIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/applications': typeof ApplicationsRoute
+  '/expenditure': typeof ExpenditureRoute
   '/farmers': typeof FarmersRoute
   '/feed-codes': typeof FeedCodesRoute
   '/feeding-timings': typeof FeedingTimingsRoute
@@ -93,6 +100,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/applications': typeof ApplicationsRoute
+  '/expenditure': typeof ExpenditureRoute
   '/farmers': typeof FarmersRoute
   '/feed-codes': typeof FeedCodesRoute
   '/feeding-timings': typeof FeedingTimingsRoute
@@ -107,6 +115,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/applications': typeof ApplicationsRoute
+  '/expenditure': typeof ExpenditureRoute
   '/farmers': typeof FarmersRoute
   '/feed-codes': typeof FeedCodesRoute
   '/feeding-timings': typeof FeedingTimingsRoute
@@ -122,6 +131,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/applications'
+    | '/expenditure'
     | '/farmers'
     | '/feed-codes'
     | '/feeding-timings'
@@ -135,6 +145,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/applications'
+    | '/expenditure'
     | '/farmers'
     | '/feed-codes'
     | '/feeding-timings'
@@ -148,6 +159,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/applications'
+    | '/expenditure'
     | '/farmers'
     | '/feed-codes'
     | '/feeding-timings'
@@ -162,6 +174,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ApplicationsRoute: typeof ApplicationsRoute
+  ExpenditureRoute: typeof ExpenditureRoute
   FarmersRoute: typeof FarmersRoute
   FeedCodesRoute: typeof FeedCodesRoute
   FeedingTimingsRoute: typeof FeedingTimingsRoute
@@ -187,6 +200,13 @@ declare module '@tanstack/react-router' {
       path: '/applications'
       fullPath: '/applications'
       preLoaderRoute: typeof ApplicationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/expenditure': {
+      id: '/expenditure'
+      path: '/expenditure'
+      fullPath: '/expenditure'
+      preLoaderRoute: typeof ExpenditureRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/farmers': {
@@ -258,6 +278,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ApplicationsRoute: ApplicationsRoute,
+  ExpenditureRoute: ExpenditureRoute,
   FarmersRoute: FarmersRoute,
   FeedCodesRoute: FeedCodesRoute,
   FeedingTimingsRoute: FeedingTimingsRoute,

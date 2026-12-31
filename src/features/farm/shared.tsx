@@ -253,11 +253,13 @@ function formatDisplayDate(dateStr?: string): string {
 }
 
 export function StylizedDatePicker({
+  id,
   value,
   onChange,
   ariaLabel,
   placeholder = "Select date",
 }: {
+  id?: string;
   value: string;
   onChange: (nextDate: string) => void;
   ariaLabel?: string;
@@ -335,6 +337,7 @@ export function StylizedDatePicker({
   return (
     <div ref={rootRef} className="relative w-full">
       <button
+        id={id}
         type="button"
         aria-label={ariaLabel ?? "Select date"}
         onClick={(e) => {

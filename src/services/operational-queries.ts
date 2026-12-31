@@ -6,6 +6,7 @@ import {
   type SaveSamplingInput,
 } from "./operational-api";
 import { useFarm } from "@/features/farm/provider";
+import type { Account } from "./types";
 
 export const queryKeys = {
   farmers: ["farmers"] as const,
@@ -25,10 +26,13 @@ export const queryKeys = {
   sampling: (pondId?: string) => ["sampling", { pondId }] as const,
 };
 
+function operationalKey(actor: Account | null, key: readonly unknown[]) {
+  return ["operations", actor?.tenantId, actor?.id, ...key] as const;
+}
 export function useFarmersQuery(options?: { active?: boolean }) {
   const { actor } = useFarm();
   return useQuery({
-    queryKey: [...queryKeys.farmers, options?.active],
+    queryKey: operationalKey(actor, [...queryKeys.farmers, options?.active]),
     queryFn: () => webOperationalApi.farmers.list(options),
     enabled: Boolean(actor),
   });
@@ -37,7 +41,7 @@ export function useFarmersQuery(options?: { active?: boolean }) {
 export function useFarmsQuery(farmerId?: string) {
   const { actor } = useFarm();
   return useQuery({
-    queryKey: queryKeys.farms(farmerId),
+    queryKey: operationalKey(actor, queryKeys.farms(farmerId)),
     queryFn: () =>
       webOperationalApi.farms.list(farmerId ? { farmerId } : undefined),
     enabled: Boolean(actor),
@@ -47,7 +51,7 @@ export function useFarmsQuery(farmerId?: string) {
 export function usePondsQuery(farmId?: string, farmerId?: string) {
   const { actor } = useFarm();
   return useQuery({
-    queryKey: queryKeys.ponds(farmId, farmerId),
+    queryKey: operationalKey(actor, queryKeys.ponds(farmId, farmerId)),
     queryFn: () =>
       webOperationalApi.ponds.list({
         ...(farmId ? { farmId } : {}),
@@ -60,7 +64,7 @@ export function usePondsQuery(farmId?: string, farmerId?: string) {
 export function useProductsQuery(options?: { active?: boolean }) {
   const { actor } = useFarm();
   return useQuery({
-    queryKey: [...queryKeys.products, options?.active],
+    queryKey: operationalKey(actor, [...queryKeys.products, options?.active]),
     queryFn: () => webOperationalApi.products.list(options),
     enabled: Boolean(actor),
   });
@@ -69,7 +73,7 @@ export function useProductsQuery(options?: { active?: boolean }) {
 export function useInventorySummaryQuery() {
   const { actor } = useFarm();
   return useQuery({
-    queryKey: queryKeys.inventorySummary,
+    queryKey: operationalKey(actor, queryKeys.inventorySummary),
     queryFn: () => webOperationalApi.inventory.getSummary(),
     enabled: Boolean(actor),
   });
@@ -78,7 +82,7 @@ export function useInventorySummaryQuery() {
 export function useFeedRecordsQuery(pondId?: string, date?: string) {
   const { actor } = useFarm();
   return useQuery({
-    queryKey: queryKeys.feed(pondId, date),
+    queryKey: operationalKey(actor, queryKeys.feed(pondId, date)),
     queryFn: () =>
       webOperationalApi.feed.list({
         ...(pondId ? { pondId } : {}),
@@ -91,7 +95,7 @@ export function useFeedRecordsQuery(pondId?: string, date?: string) {
 export function useTrayRecordsQuery(pondId?: string, date?: string) {
   const { actor } = useFarm();
   return useQuery({
-    queryKey: queryKeys.tray(pondId, date),
+    queryKey: operationalKey(actor, queryKeys.tray(pondId, date)),
     queryFn: () =>
       webOperationalApi.tray.list({
         ...(pondId ? { pondId } : {}),
@@ -104,7 +108,7 @@ export function useTrayRecordsQuery(pondId?: string, date?: string) {
 export function useSamplingRecordsQuery(pondId?: string) {
   const { actor } = useFarm();
   return useQuery({
-    queryKey: queryKeys.sampling(pondId),
+    queryKey: operationalKey(actor, queryKeys.sampling(pondId)),
     queryFn: () =>
       webOperationalApi.sampling.list(pondId ? { pondId } : undefined),
     enabled: Boolean(actor && pondId),
@@ -114,26 +118,30 @@ export function useSamplingRecordsQuery(pondId?: string) {
 // Mutations
 export function useSaveFeedMutation() {
   const queryClient = useQueryClient();
+  const { actor } = useFarm();
   return useMutation({
     mutationFn: (input: SaveDailyRecordInput) =>
       webOperationalApi.feed.save(input),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({
-        queryKey: queryKeys.feed(variables.pondId),
+        queryKey: operationalKey(actor, queryKeys.feed(variables.pondId)),
       });
-      queryClient.invalidateQueries({ queryKey: queryKeys.inventorySummary });
+      queryClient.invalidateQueries({
+        queryKey: operationalKey(actor, queryKeys.inventorySummary),
+      });
     },
   });
 }
 
 export function useSaveTrayMutation() {
   const queryClient = useQueryClient();
+  const { actor } = useFarm();
   return useMutation({
     mutationFn: (input: SaveDailyRecordInput) =>
       webOperationalApi.tray.save(input),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({
-        queryKey: queryKeys.tray(variables.pondId),
+        queryKey: operationalKey(actor, queryKeys.tray(variables.pondId)),
       });
     },
   });
@@ -141,6 +149,7 @@ export function useSaveTrayMutation() {
 
 export function useSaveSamplingMutation() {
   const queryClient = useQueryClient();
+  const { actor } = useFarm();
   return useMutation({
     mutationFn: (input: SaveSamplingInput) =>
       input.id
@@ -148,7 +157,7 @@ export function useSaveSamplingMutation() {
         : webOperationalApi.sampling.create(input),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({
-        queryKey: queryKeys.sampling(variables.pondId),
+        queryKey: operationalKey(actor, queryKeys.sampling(variables.pondId)),
       });
     },
   });
@@ -156,12 +165,17 @@ export function useSaveSamplingMutation() {
 
 export function useRecordMovementMutation() {
   const queryClient = useQueryClient();
+  const { actor } = useFarm();
   return useMutation({
     mutationFn: (input: RecordMovementInput) =>
       webOperationalApi.inventory.recordMovement(input),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.inventorySummary });
-      queryClient.invalidateQueries({ queryKey: ["inventory", "movements"] });
+      queryClient.invalidateQueries({
+        queryKey: operationalKey(actor, queryKeys.inventorySummary),
+      });
+      queryClient.invalidateQueries({
+        queryKey: operationalKey(actor, ["inventory", "movements"]),
+      });
     },
   });
 }

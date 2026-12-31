@@ -359,7 +359,7 @@ export function FarmerEditor({
           onClose();
         }}
       >
-        <div className="field-grid">
+        <div className="field-grid farmer-identity-grid">
           <Field label="Farmer name">
             <input
               required

@@ -23,6 +23,7 @@ const SESSION_STORAGE_KEY = "prawn_web_refresh_token";
 class WebAuthManager {
   private currentAccessToken: string | null = null;
   private currentUser: ApiUser | null = null;
+  private sessionVersion = 0;
   private refreshPromise: Promise<{
     accessToken: string;
     refreshToken: string;
@@ -101,11 +102,17 @@ class WebAuthManager {
   }
 
   public async login(username: string, password: string): Promise<ApiUser> {
+    const version = ++this.sessionVersion;
+    this.refreshPromise = null;
+    apiClient.resetSession();
     const res = await apiClient.post<LoginResult>("/auth/login", {
       username: username.trim(),
       password,
     });
 
+    if (version !== this.sessionVersion)
+      throw new Error("The signed-in session changed");
+    apiClient.resetSession();
     this.currentAccessToken = res.accessToken;
     this.currentUser = res.user;
     this.setStoredRefreshToken(res.refreshToken);
@@ -114,6 +121,7 @@ class WebAuthManager {
   }
 
   public async restoreSession(): Promise<ApiUser | null> {
+    const version = this.sessionVersion;
     const refreshToken = this.getStoredRefreshToken();
     if (!refreshToken) {
       this.clearSession();
@@ -122,6 +130,7 @@ class WebAuthManager {
 
     try {
       const refreshed = await this.refreshToken();
+      if (version !== this.sessionVersion) return null;
       if (!refreshed) {
         this.clearSession();
         return null;
@@ -129,11 +138,12 @@ class WebAuthManager {
 
       // Fetch user profile from /auth/me to guarantee accurate active status and identity
       const meRes = await apiClient.get<{ user: ApiUser }>("/auth/me");
+      if (version !== this.sessionVersion) return null;
       this.currentUser = meRes.user;
       this.notifyListeners();
       return meRes.user;
     } catch (err) {
-      this.clearSession();
+      if (version === this.sessionVersion) this.clearSession();
       return null;
     }
   }
@@ -149,6 +159,7 @@ class WebAuthManager {
 
     // Single-flight refresh lock
     if (!this.refreshPromise) {
+      const version = this.sessionVersion;
       this.refreshPromise = (async () => {
         try {
           const res = await apiClient.post<{
@@ -156,14 +167,15 @@ class WebAuthManager {
             refreshToken: string;
           }>("/auth/refresh", { refreshToken: stored });
 
+          if (version !== this.sessionVersion) return null;
           this.currentAccessToken = res.accessToken;
           this.setStoredRefreshToken(res.refreshToken);
           return res;
         } catch (err) {
-          this.clearSession();
+          if (version === this.sessionVersion) this.clearSession();
           return null;
         } finally {
-          this.refreshPromise = null;
+          if (version === this.sessionVersion) this.refreshPromise = null;
         }
       })();
     }
@@ -173,18 +185,20 @@ class WebAuthManager {
 
   public async logout(): Promise<void> {
     const stored = this.getStoredRefreshToken();
+    this.clearSession();
     try {
       if (stored) {
         await apiClient.post("/auth/logout", { refreshToken: stored });
       }
     } catch {
       // Ignore network or logout failure on client
-    } finally {
-      this.clearSession();
     }
   }
 
   public clearSession(): void {
+    this.sessionVersion++;
+    this.refreshPromise = null;
+    apiClient.resetSession();
     this.currentAccessToken = null;
     this.currentUser = null;
     this.setStoredRefreshToken(null);

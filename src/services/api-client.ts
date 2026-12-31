@@ -28,6 +28,7 @@ export class WebApiClient {
   private onUnauthorized?: (() => void) | undefined;
   private refreshHandler?: RefreshHandler | undefined;
   private refreshPromise: Promise<RefreshResult | null> | null = null;
+  private sessionVersion = 0;
   private defaultHeaders: Record<string, string>;
 
   constructor(config?: Partial<HttpClientConfig>) {
@@ -60,6 +61,17 @@ export class WebApiClient {
 
   public setOnUnauthorized(handler: () => void): void {
     this.onUnauthorized = handler;
+  }
+
+  public resetSession(): void {
+    this.sessionVersion++;
+    this.refreshPromise = null;
+  }
+
+  private assertSession(version: number): void {
+    if (version !== this.sessionVersion) {
+      throw ApiError.unexpected("The signed-in session changed");
+    }
   }
 
   private async prepareHeaders(
@@ -119,9 +131,10 @@ export class WebApiClient {
     }
 
     if (!this.refreshPromise) {
-      this.refreshPromise = this.refreshHandler().finally(() => {
-        this.refreshPromise = null;
+      const refresh = this.refreshHandler().finally(() => {
+        if (this.refreshPromise === refresh) this.refreshPromise = null;
       });
+      this.refreshPromise = refresh;
     }
 
     return this.refreshPromise;
@@ -134,9 +147,11 @@ export class WebApiClient {
     options?: RequestOptions,
     isRetry: boolean = false,
   ): Promise<T> {
+    const sessionVersion = this.sessionVersion;
     const url = buildUrl(this.baseUrl, path, options?.params);
     const hasBody = body !== undefined && body !== null && method !== "GET";
     const headers = await this.prepareHeaders(options?.headers, hasBody);
+    this.assertSession(sessionVersion);
 
     let response: Response;
     try {
@@ -162,6 +177,7 @@ export class WebApiClient {
       throw ApiError.unexpected("Error reading response stream", parseErr);
     }
 
+    this.assertSession(sessionVersion);
     if (response.status === 401) {
       // Do not attempt refresh on auth endpoints (login, refresh, logout) to prevent infinite loops
       const isAuthEndpoint =
@@ -172,12 +188,13 @@ export class WebApiClient {
       if (!isRetry && !isAuthEndpoint && this.refreshHandler) {
         try {
           const refreshResult = await this.executeSingleFlightRefresh();
+          this.assertSession(sessionVersion);
           if (refreshResult && refreshResult.accessToken) {
             // Retry the original request exactly once with new token
             return this.request<T>(method, path, body, options, true);
           }
         } catch (refreshErr) {
-          if (this.onUnauthorized) {
+          if (sessionVersion === this.sessionVersion && this.onUnauthorized) {
             this.onUnauthorized();
           }
           throw ApiError.fromResponse(401, parsedData);

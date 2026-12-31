@@ -120,6 +120,35 @@ describe("WebAuthManager Suite", () => {
     expect(res2?.accessToken).toBe("refreshed-token");
   });
 
+  it("does not let an old refresh replace a newly signed-in client", async () => {
+    sessionStorage.setItem("prawn_web_refresh_token", "a-refresh");
+    let complete!: (value: unknown) => void;
+    mockPost.mockReturnValueOnce(
+      new Promise((resolve) => {
+        complete = resolve;
+      }),
+    );
+    const refreshing = webAuthManager.refreshToken();
+    mockPost.mockResolvedValueOnce({});
+    await webAuthManager.logout();
+    mockPost.mockResolvedValueOnce({
+      accessToken: "b-access",
+      refreshToken: "b-refresh",
+      user: {
+        id: "b",
+        tenantId: "tenant-b",
+        name: "Master B",
+        username: "b",
+        role: "MASTER",
+      },
+    });
+    await webAuthManager.login("b", "password");
+    complete({ accessToken: "a-access", refreshToken: "a-rotated" });
+    await expect(refreshing).resolves.toBeNull();
+    expect(webAuthManager.getAccessToken()).toBe("b-access");
+    expect(webAuthManager.getStoredRefreshToken()).toBe("b-refresh");
+  });
+
   it("logs out and clears session", async () => {
     sessionStorage.setItem("prawn_web_refresh_token", "token-to-revoke");
     mockPost.mockResolvedValueOnce({ message: "Logged out successfully" });

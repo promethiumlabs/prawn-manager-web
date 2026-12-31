@@ -50,5 +50,7 @@ Standalone React + TypeScript + TanStack Start/Router web dashboard for `SUPER_A
 
 ## Documentation
 
+- [Expenditure Tracker](./docs/EXPENDITURE.md)
+
 - [Deployment Guide](./docs/DEPLOYMENT.md)
 - [Environment Variables](./docs/ENVIRONMENT_VARIABLES.md)

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
   Shrimp,
@@ -7,6 +7,7 @@ import {
   Tags,
   Clock3,
   Warehouse,
+  Wallet,
   ChartNoAxesCombined,
   Settings,
   Bell,
@@ -27,6 +28,7 @@ export const navigation = [
   { to: "/feeding-timings", label: "Feeding Timings", icon: Clock3 },
   { to: "/applications", label: "Applications", icon: FlaskConical },
   { to: "/inventory", label: "Inventory", icon: Warehouse },
+  { to: "/expenditure", label: "Expenditure Tracker", icon: Wallet },
   { to: "/reports", label: "Reports", icon: ChartNoAxesCombined },
   { to: "/settings", label: "Settings", icon: Settings },
 ] as const;
@@ -47,8 +49,30 @@ export function AdminLayout({ children }: { children: ReactNode }) {
   const { actor, ready, store, logout } = useFarm();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [menu, setMenu] = useState(false);
-  const [notifications, setNotifications] = useState(false);
-  const [profile, setProfile] = useState(false);
+  const [popup, setPopup] = useState<"notifications" | "profile" | null>(null);
+  const popupId = useId();
+  const popupRef = useRef<HTMLDivElement>(null);
+  const notificationsRef = useRef<HTMLButtonElement>(null);
+  const profileRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!popup) return;
+    const trigger = popup === "notifications" ? notificationsRef : profileRef;
+
+    function closeOutside(event: MouseEvent) {
+      if (!(event.target instanceof Node)) return;
+      if (
+        popupRef.current?.contains(event.target) ||
+        trigger.current?.contains(event.target)
+      )
+        return;
+      setPopup(null);
+    }
+
+    document.addEventListener("click", closeOutside, true);
+    return () => document.removeEventListener("click", closeOutside, true);
+  }, [popup]);
+
   if (!ready) return <div className="empty">Loading your workspace…</div>;
   if (!actor) return <Login />;
   if (actor.role === "FARM_USER") return <Login roleMismatch />;
@@ -61,25 +85,27 @@ export function AdminLayout({ children }: { children: ReactNode }) {
         <Brand />
         <div className="nav-label">WORKSPACE</div>
         <nav>
-          {navigation.map((n) => (
-            <Link
-              key={n.to}
-              to={n.to}
-              className={`admin-nav ${pathname === n.to || (n.to === "/farmers" && pathname.startsWith("/farmers/")) ? "active" : ""}`}
-              onClick={() => setMenu(false)}
-            >
-              <n.icon size={17} />
-              {n.label}
-              {n.to === "/farmers" && (
-                <span className="ml-auto text-[10px] opacity-70">
-                  {
-                    store.farmers.filter((x) => x.tenantId === actor.tenantId)
-                      .length
-                  }
-                </span>
-              )}
-            </Link>
-          ))}
+          {navigation
+            .filter((n) => n.to !== "/expenditure" || actor.role === "MASTER")
+            .map((n) => (
+              <Link
+                key={n.to}
+                to={n.to}
+                className={`admin-nav ${pathname === n.to || (n.to === "/farmers" && pathname.startsWith("/farmers/")) ? "active" : ""}`}
+                onClick={() => setMenu(false)}
+              >
+                <n.icon size={17} />
+                {n.label}
+                {n.to === "/farmers" && (
+                  <span className="ml-auto text-[10px] opacity-70">
+                    {
+                      store.farmers.filter((x) => x.tenantId === actor.tenantId)
+                        .length
+                    }
+                  </span>
+                )}
+              </Link>
+            ))}
           {actor.role === "SUPER_ADMIN" && (
             <Link
               to="/masters"
@@ -122,17 +148,30 @@ export function AdminLayout({ children }: { children: ReactNode }) {
           </div>
           <div className="topbar-right">
             <Button
+              ref={notificationsRef}
               size="icon"
               variant="ghost"
               aria-label="Notifications"
-              onClick={() => setNotifications(!notifications)}
+              aria-expanded={popup === "notifications"}
+              aria-controls={popup === "notifications" ? popupId : undefined}
+              onClick={() =>
+                setPopup((open) =>
+                  open === "notifications" ? null : "notifications",
+                )
+              }
             >
               <Bell />
             </Button>
             <div className="h-7 border-l" />
             <Button
+              ref={profileRef}
               variant="ghost"
-              onClick={() => setProfile(!profile)}
+              aria-label="Account menu"
+              aria-expanded={popup === "profile"}
+              aria-controls={popup === "profile" ? popupId : undefined}
+              onClick={() =>
+                setPopup((open) => (open === "profile" ? null : "profile"))
+              }
               className="px-0 gap-3"
             >
               <span className="avatar">{initials(actor.name)}</span>
@@ -147,8 +186,12 @@ export function AdminLayout({ children }: { children: ReactNode }) {
               <ChevronDown size={13} />
             </Button>
           </div>
-          {notifications && (
-            <div className="panel notification-list">
+          {popup === "notifications" && (
+            <div
+              id={popupId}
+              ref={popupRef}
+              className="panel notification-list"
+            >
               <h3 className="font-semibold mb-4">Notifications</h3>
               {low.map((p) => (
                 <p key={p.id} className="text-xs py-3 border-t">
@@ -160,8 +203,12 @@ export function AdminLayout({ children }: { children: ReactNode }) {
               )}
             </div>
           )}
-          {profile && (
-            <div className="panel notification-list">
+          {popup === "profile" && (
+            <div
+              id={popupId}
+              ref={popupRef}
+              className="panel notification-list"
+            >
               <Button
                 variant="ghost"
                 className="w-full justify-start"

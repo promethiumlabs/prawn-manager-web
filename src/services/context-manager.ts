@@ -10,6 +10,7 @@ class WebContextManager {
     [];
   private fetchPromise: Promise<OperationalContextSelection | null> | null =
     null;
+  private sessionVersion = 0;
 
   public subscribe(
     listener: (context: OperationalContextSelection | null) => void,
@@ -39,6 +40,7 @@ class WebContextManager {
     tenantId?: string,
   ): Promise<OperationalContextSelection | null> {
     if (!this.fetchPromise) {
+      const version = this.sessionVersion;
       this.fetchPromise = (async () => {
         try {
           const params: Record<string, string> = {};
@@ -52,10 +54,12 @@ class WebContextManager {
             },
           );
 
+          if (version !== this.sessionVersion) return null;
           this.currentContext = res;
           this.notify();
           return res;
         } catch (err: unknown) {
+          if (version !== this.sessionVersion) return null;
           if ((err as { status?: number } | null)?.status === 404) {
             this.currentContext = null;
             this.notify();
@@ -63,7 +67,7 @@ class WebContextManager {
           }
           throw err;
         } finally {
-          this.fetchPromise = null;
+          if (version === this.sessionVersion) this.fetchPromise = null;
         }
       })();
     }
@@ -74,16 +78,21 @@ class WebContextManager {
   public async updateSelection(
     input: UpdateOperationalSelectionInput,
   ): Promise<OperationalContextSelection> {
+    const version = this.sessionVersion;
     const res = await apiClient.put<OperationalContextSelection>(
       "/context/selection",
       input,
     );
-    this.currentContext = res;
-    this.notify();
+    if (version === this.sessionVersion) {
+      this.currentContext = res;
+      this.notify();
+    }
     return res;
   }
 
   public clearContext(): void {
+    this.sessionVersion++;
+    this.fetchPromise = null;
     this.currentContext = null;
     this.notify();
   }
